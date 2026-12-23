@@ -1,0 +1,31 @@
+Vorschlag für die Hilfedatei "Papierflieger Hilfe" (USERDATA\HELP)
+Das Programm ruft den Kontext TOC auf ("?" in der Titelleiste und F1).
+
+--- Kontext: TOC ---
+
+PAPIERFLIEGER
+
+Papierflieger zeigt 24 Flieger zum Nachfalten. Klicken Sie in der Übersicht
+auf einen Flieger und blättern Sie mit "Weiter" durch die Schritte. "Alle
+Schritte" zeigt die ganze Anleitung auf einmal.
+
+Linien: Rot gestrichelt heißt nach vorn falten, blau mit Punkten nach hinten
+falten, grün schneiden. Eine graue Linie ist ein Falz, der wieder geöffnet
+wurde. Ein Pfeil mit zwei Spitzen heißt falten und wieder öffnen, ein
+gestrichelter Pfeil geht hinter das Papier.
+
+Die farbige Seite des Papiers liegt am Anfang immer unten.
+
+Punkte: Ein Punkt ist leicht, vier Punkte sind schwierig.
+
+Drucken: "Drucken" druckt den gewählten Flieger. Die Anleitung passt auf eine
+Seite. Die Faltvorlage enthält alle Falzlinien in Originalgröße; legen Sie die
+bedruckte Seite nach oben und falten Sie in der Reihenfolge der Zahlen.
+Stellen Sie A4 ein und lassen Sie die Seite nicht verkleinern.
+
+Fliegt es nicht gut? Stürzt der Flieger ab, biegen Sie die Hinterkanten der
+Flügel leicht nach oben. Steigt er steil und kippt, stecken Sie eine
+Büroklammer an die Nase. Zieht er zur Seite, prüfen Sie, ob beide Flügel gleich
+sind.
+
+Bitte nicht auf Menschen oder Tiere zielen.

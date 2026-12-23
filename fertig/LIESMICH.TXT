@@ -1,0 +1,27 @@
+PAPIERFLIEGER 1.0 FöR FREEGEOS
+==============================
+
+24 Papierflieger mit Faltanleitungen, Schritt fÅr Schritt am Bildschirm
+oder als Blatt zum Ausdrucken.
+
+INSTALLATION
+  PAPFL.GEO in den Ordner WORLD kopieren und "Papierflieger" îffnen.
+  Einstellungen: GEOS.INI, Abschnitt [Papierflieger]
+
+DRUCKEN (Strg+P)
+  Gedruckt wird der gewÑhlte Flieger. Im Druckdialog ankreuzen:
+  Anleitung mit allen Schritten   eine A4-Seite mit Bildern und Texten
+  Faltvorlage 1:1                 ein A4-Blatt mit allen Falzlinien
+  Als Papier A4 einstellen und nicht verkleinern lassen.
+
+TASTEN
+  Pfeil links/rechts  blÑttern        Pfeil auf/ab  anderer Flieger
+  Enter  îffnen und weiter            Esc           öbersicht
+  Strg+A alle Schritte                Strg+N/V      nÑchster/voriger
+  F1     Hilfe
+
+HILFE
+  Hilfedatei "Papierflieger Hilfe" (USERDATA\HELP), Kontext TOC.
+  Vorschlag: HILFE\HILFE-VORSCHLAG.TXT
+
+2026 (c) Johannes Mîller, Syhra - Apache-Lizenz 2.0

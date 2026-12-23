@@ -1,0 +1,216 @@
+/***********************************************************************
+ *
+ *  PROJEKT:   Papierflieger 1.0 fuer FreeGEOS
+ *  DATEI:     pablauf.goh  -  Ablauf: laden, blaettern, Maus, Tastatur
+ *
+ ***********************************************************************/
+
+#pragma code_seg("LogicCode")
+
+/* Liste der Flieger, die zur gewaehlten Art gehoeren */
+static void
+MakeVisible(void)
+{
+    word i;
+
+    sNumVis = 0;
+    for (i = 0; i < NUM_PLANES; i++) {
+        if (sFilter == KIND_ALL || planKind[i] == sFilter) sVis[sNumVis++] = (byte) i;
+    }
+}
+
+/* Platz des gewaehlten Fliegers in sVis; nicht dabei: 0xffff */
+static word
+SelPos(void)
+{
+    word i;
+
+    for (i = 0; i < sNumVis; i++) if (sVis[i] == sSel) return i;
+    return 0xffff;
+}
+
+/* Flieger waehlen: seinen Block sperren, den alten freigeben */
+static void
+LoadPlane(word n)
+{
+    MemLock(OptrToHandle(planText[n]));
+    MemUnlock(OptrToHandle(planText[sSel]));
+    sSel = n;
+}
+
+static void
+Enable(optr o, Boolean on)
+{
+    if (on) @send o::MSG_GEN_SET_ENABLED(VUM_DELAYED_VIA_UI_QUEUE);
+    else @send o::MSG_GEN_SET_NOT_ENABLED(VUM_DELAYED_VIA_UI_QUEUE);
+}
+
+/***********************************************************************
+ *              ShowView
+ ***********************************************************************
+ * ZWECK:       Ansicht wechseln, Knoepfe nachziehen, neu zeichnen.
+ * PARAMETER:   view  V_LIST, V_PLAN oder V_ALL
+ *              step  0 = Infoseite, sonst Schritt
+ ***********************************************************************/
+static void
+ShowView(word view, word step)
+{
+    sView = view;
+    sStep = step;
+    /* in der Uebersicht muss der gewaehlte Flieger zu sehen sein */
+    if (view == V_LIST && SelPos() == 0xffff && sNumVis) LoadPlane(sVis[0]);
+    Enable(@PBList, view != V_LIST);
+    Enable(@PBPrev, view == V_PLAN && step > 0);
+    Enable(@PBNext, view == V_LIST || (view == V_PLAN && step < planSteps[sSel]));
+    Redraw();
+}
+
+/* Weiter: von der Uebersicht zum Flieger, dann Schritt fuer Schritt */
+static void
+GoNext(void)
+{
+    if (sView == V_LIST) ShowView(V_PLAN, 0);
+    else if (sView == V_PLAN && sStep < planSteps[sSel]) ShowView(V_PLAN, sStep + 1);
+}
+
+static void
+GoPrev(void)
+{
+    if (sView == V_PLAN && sStep) ShowView(V_PLAN, sStep - 1);
+}
+
+/***********************************************************************
+ *              GoPlane
+ ***********************************************************************
+ * ZWECK:       In der Liste sVis um d Plaetze weitergehen. In der
+ *              Uebersicht wandert die Markierung, sonst erscheint die
+ *              Infoseite (oder alle Schritte) des neuen Fliegers.
+ ***********************************************************************/
+static void
+GoPlane(sword d)
+{
+    word i = SelPos();
+
+    if (i == 0xffff) i = 0;
+    else if ((sword) i + d >= 0 && i + d < sNumVis) i += d;
+    else return;
+    LoadPlane(sVis[i]);
+    ShowView(sView, 0);
+}
+
+/* ---------- Maus und Tastatur ---------- */
+
+/***********************************************************************
+ *              HandleClick
+ ***********************************************************************
+ * ZWECK:       Mausklick je nach Ansicht auswerten.
+ * AUFGERUFEN:  MSG_META_START_SELECT
+ * PARAMETER:   x, y  Punkt in der Zeichenflaeche
+ ***********************************************************************/
+static void
+HandleClick(sword x, sword y)
+{
+    word  i, c;
+    sword w, h;
+
+    x -= MARGIN;
+    if (x < 0 || y < HDR_H + 4) return;
+    if (sView == V_LIST) {
+        if (!sNumVis || y >= sH - FTR_H || x >= (sword) sCols * sCardW) return;
+        i = x / sCardW + (y - HDR_H - 4) / sCardH * sCols;
+        if (i < sNumVis) {
+            LoadPlane(sVis[i]);
+            ShowView(V_PLAN, 0);
+        }
+        return;
+    }
+    if (y >= sH - FTR_H) {                      /* Nummernfelder */
+        i = x / BOX_W;
+        if (i <= planSteps[sSel]) ShowView(V_PLAN, i);
+        return;
+    }
+    if (sView == V_ALL) {                       /* kleines Bild: gross zeigen */
+        c = AllCols();
+        w = (sW - 2 * MARGIN) / c;
+        h = (sH - HDR_H - FTR_H - 8) / ((planSteps[sSel] + c - 1) / c);
+        i = x / w + (y - HDR_H - 4) / h * c;
+        if (x < (sword) c * w && i < planSteps[sSel]) ShowView(V_PLAN, i + 1);
+        return;
+    }
+    if (x > sW / 2) GoNext();                   /* rechte/linke Haelfte */
+    else GoPrev();
+}
+
+/***********************************************************************
+ *              HandleKey
+ ***********************************************************************
+ * ZWECK:       Taste auswerten. Uebersicht: Pfeile waehlen, Enter
+ *              oeffnet. Flieger: links/rechts blaettern, Esc zurueck.
+ * AUFGERUFEN:  MSG_META_KBD_CHAR
+ * PARAMETER:   ch  Zeichen, im oberen Byte die Zeichenklasse
+ * RUECKGABE:   TRUE, wenn die Taste verbraucht ist
+ ***********************************************************************/
+static Boolean
+HandleKey(word ch)
+{
+    Boolean list = sView == V_LIST;
+
+    if ((ch >> 8) != CS_CONTROL) {
+        if ((byte) ch != ' ') return FALSE;
+        GoNext();
+        return TRUE;
+    }
+    switch ((byte) ch) {
+    case VC_ENTER:
+        GoNext();
+        return TRUE;
+    case VC_RIGHT:
+        if (list) GoPlane(1);
+        else GoNext();
+        return TRUE;
+    case VC_LEFT:
+        if (list) GoPlane(-1);
+        else GoPrev();
+        return TRUE;
+    case VC_DOWN:
+        GoPlane(list ? sCols : 1);
+        return TRUE;
+    case VC_UP:
+        GoPlane(list ? -(sword) sCols : -1);
+        return TRUE;
+    case VC_HOME:
+        if (!list) ShowView(V_PLAN, 0);
+        return TRUE;
+    case VC_END:
+        if (!list) ShowView(V_PLAN, planSteps[sSel]);
+        return TRUE;
+    case VC_ESCAPE:
+        if (!list) ShowView(V_LIST, 0);
+        return TRUE;
+    case VC_F1:
+        HelpSendHelpNotification(HT_NORMAL_HELP, "TOC", HELP_FILE);
+        return TRUE;
+    }
+    return FALSE;
+}
+
+/* ---------- Einstellungen in GEOS.INI ---------- */
+
+static void
+ReadSettings(void)
+{
+    word w;
+
+    if (!InitFileReadInteger(INI_CAT, "Flieger", &w) && w < NUM_PLANES) sSel = w;
+    if (!InitFileReadInteger(INI_CAT, "Papier", &w) && w < NUM_PAPER) sPaper = w;
+}
+
+static void
+WriteSettings(void)
+{
+    InitFileWriteInteger(INI_CAT, "Flieger", sSel);
+    InitFileWriteInteger(INI_CAT, "Papier", sPaper);
+    InitFileCommit();
+}
+
+#pragma code_seg()

@@ -1,0 +1,145 @@
+/***********************************************************************
+ *
+ *  PROJEKT:   Papierflieger 1.0 fuer FreeGEOS
+ *  DATEI:     pdruck.goh  -  die beiden Druckseiten
+ *
+ *  Beide Seiten sind A4 hoch (PAGE_W x PAGE_H Punkt, 1 Punkt = 1/72 Zoll).
+ *  Gezeichnet wird mit den Funktionen aus pbild.goh in curGs.
+ *
+ ***********************************************************************/
+
+#pragma code_seg("PrintCode")
+
+#define PRT_SUB      16         /* 1/16 Punkt Feinheit, siehe DrawPic */
+#define PRT_L        40         /* Satzspiegel der Anleitung */
+#define PRT_R        (PAGE_W - 40)
+#define PRT_T        36
+#define PRT_GRID     186        /* ab hier die Schritte */
+#define PRT_BOTTOM   (PAGE_H - 52)
+
+/* Zehntelmillimeter in 1/PRT_SUB Punkt (72 Punkt = 254 Zehntelmillimeter) */
+#define TENTH(v)     ((sword) ((sdword) (v) * 72 * PRT_SUB / 254))
+
+/***********************************************************************
+ *              PrintGuide
+ ***********************************************************************
+ * ZWECK:       Anleitung auf einer Seite: Name, Beschreibung und Bild
+ *              des fertigen Fliegers, darunter alle Schritte mit Bild und
+ *              Text in drei Spalten, unten die Zeichenerklaerung.
+ * AUFGERUFEN:  MSG_PRINT_START_PRINTING
+ ***********************************************************************/
+static void
+PrintGuide(void)
+{
+    static char t[130];
+    word  i, n = planSteps[sSel], rows = (n + 2) / 3;
+    sword x, y = PRT_T, w = (PRT_R - PRT_L) / 3, h;
+
+    /* Kopf: links Text, rechts der fertige Flieger */
+    DrawPic(StepPic(n), 365, PRT_T, PRT_R - 365, PRT_GRID - PRT_T - 16, PRT_SUB, 0);
+    PText(&cBlack);
+    Font(26, TRUE);
+    t[0] = 0;
+    AddField(t, PTXT, F_NAME);
+    GrDrawText(curGs, PRT_L, y, t, 0);
+    y += 34;
+    Font(11, FALSE);
+    t[0] = 0;
+    AddField(t, STR(@StrArten), planKind[sSel]);
+    strcat(t, ",  ");
+    AddField(t, STR(@StrInfo), 1);
+    AddField(t, PTXT, F_SHEET);
+    strcat(t, ",  ");
+    AddField(t, STR(@StrInfo), 2);
+    AddNum(t, planStars[sSel]);
+    strcat(t, STR(@StrVon));
+    AddNum(t, NUM_STARS);
+    GrDrawText(curGs, PRT_L, y, t, 0);
+    y += 20;
+    t[0] = 0;
+    AddField(t, PTXT, F_ABOUT);
+    y += Wrap(t, PRT_L, y, 305, 14, TRUE) + 6;
+    t[0] = 0;
+    AddField(t, PTXT, F_THROW);
+    Wrap(t, PRT_L, y, 305, 14, TRUE);
+
+    /* Schritte: Rahmen, Nummer, Bild, Text */
+    h = (PRT_BOTTOM - PRT_GRID) / (sword) rows;
+    for (i = 0; i < n; i++) {
+        x = PRT_L + (sword) (i % 3) * w;
+        y = PRT_GRID + (sword) (i / 3) * h;
+        PLine(&cGray);
+        GrSetLineWidth(curGs, 0x8000L);         /* 0,5 Punkt */
+        GrDrawRect(curGs, x, y, x + w, y + h);
+        DrawPic(StepPic(i + 1), x + 14, y + 14, w - 28, h - 66, PRT_SUB, 8);
+        PText(&cBlack);
+        Font(14, TRUE);
+        t[0] = 0;
+        AddNum(t, i + 1);
+        GrDrawText(curGs, x + 5, y + 4, t, 0);
+        Font(9, FALSE);
+        t[0] = 0;
+        AddField(t, PTXT, F_STEP + i + 1);
+        Wrap(t, x + 6, y + h - 47, w - 12, 11, TRUE);
+    }
+
+    Legend(PRT_L, PRT_BOTTOM + 14, PRT_SUB, 9);
+    PText(&cGray);
+    TextRight(STR(@StrFuss), PRT_R, PRT_BOTTOM + 9);
+}
+
+/***********************************************************************
+ *              PrintTemplate
+ ***********************************************************************
+ * ZWECK:       Faltvorlage: alle Falz- und Schnittlinien des geladenen
+ *              Fliegers in Originalgroesse auf dem A4-Blatt, mit der
+ *              Nummer des Schrittes, in dem sie gefaltet werden.
+ * AUFGERUFEN:  MSG_PRINT_START_PRINTING
+ * VORGEHEN:    Die Liste enthaelt je Linie art, schritt, x1 y1 x2 y2,
+ *              laenge, ux, uy in Zehntelmillimetern ab der linken oberen
+ *              Blattecke. Nummern stehen bei 40 % der Linie, damit sie
+ *              sich in der Blattmitte nicht haeufen.
+ ***********************************************************************/
+static void
+PrintTemplate(void)
+{
+    static char t[150];
+    const sword *p = (const sword *) LMemDeref(planFold[sSel]);
+    const sword *q;
+    word   i, n = *p++;
+    sword  x, y, l[7];                          /* l: Linie wie bei DashLine */
+
+    BeginFine(PRT_SUB);
+    for (i = 0, q = p; i < n; i++, q += 9) {
+        l[0] = TENTH(q[2]);
+        l[1] = TENTH(q[3]);
+        l[2] = TENTH(q[4]);
+        l[3] = TENTH(q[5]);
+        l[4] = TENTH(q[6]);
+        l[5] = q[7];
+        l[6] = q[8];
+        StyleColor(q[0]);
+        if (q[0] == LN_CREASE) Seg(l[0], l[1], l[2], l[3], PRT_SUB / 2, FALSE);
+        else DashLine(l, q[0], PRT_SUB * 2 / 5);
+    }
+    EndFine();
+
+    PText(&cGray);
+    Font(8, FALSE);
+    for (i = 0, q = p; i < n; i++, q += 9) {
+        if (q[6] < 250) continue;               /* zu kurz fuer eine Zahl */
+        x = (sword) ((((sdword) q[2] * 3 + (sdword) q[4] * 2) / 5) * 72 / 254);
+        y = (sword) ((((sdword) q[3] * 3 + (sdword) q[5] * 2) / 5) * 72 / 254);
+        t[0] = 0;
+        AddNum(t, q[1]);
+        PArea(&cWhite);
+        GrFillRect(curGs, x - 5, y - 5, x + 5, y + 5);
+        TextCenter(t, x, y - 5);
+    }
+    t[0] = 0;
+    AddField(t, PTXT, F_NAME);
+    strcat(t, STR(@StrVorlage));
+    GrDrawText(curGs, 30, PAGE_H - 32, t, 0);
+}
+
+#pragma code_seg()

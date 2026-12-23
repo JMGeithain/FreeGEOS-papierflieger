@@ -1,0 +1,565 @@
+/***********************************************************************
+ *
+ *  PROJEKT:   Papierflieger 1.0 fuer FreeGEOS
+ *  DATEI:     pbild.goh  -  Schrittbilder und Texte zeichnen
+ *
+ *  Ein Schrittbild ist eine Liste von Zahlen aus pdaten.goh: zuerst das
+ *  umschliessende Rechteck (l, t, r, b), dann Befehle bis zur 0. Laengen
+ *  sind Zehntelmillimeter Papier. DrawPic passt das Bild in ein beliebiges
+ *  Rechteck ein - auf dem Schirm wie auf dem Drucker. Deshalb gibt es fuer
+ *  beides nur diesen einen Zeichencode.
+ *
+ ***********************************************************************/
+
+/* Befehle in den Schrittbildern (siehe tools/gen_flieger.py) */
+#define PIC_END      0
+#define PIC_POLY     1          /* farbe n  x y ... */
+#define PIC_LINE     2          /* stil n  x y ...  (Kante oder Falz) */
+#define PIC_FOLD     3          /* stil x1 y1 x2 y2 laenge ux uy */
+#define PIC_ARROW    4          /* stil ux uy vx vy n  x y ... */
+#define PIC_DIM      5          /* x1 y1 x2 y2 mm */
+
+#define MAX_POINTS   40         /* laengster Linienzug (der Ring: 30) */
+
+/* Linienstile */
+#define LN_EDGE      0          /* Kante */
+#define LN_CREASE    1          /* Falz, wieder geoeffnet */
+#define LN_VALLEY    2          /* Talfalte: nach vorn falten, Striche */
+#define LN_MOUNTAIN  3          /* Bergfalte: nach hinten, Strich-Punkt */
+#define LN_CUT       4          /* schneiden, kurze Striche */
+
+/* Pfeile */
+#define AR_BACK      1          /* nach hinten: gestrichelt */
+#define AR_BOTH      2          /* falten und oeffnen: zwei Spitzen */
+
+/* Flaechen: Vorder- und Rueckseite, hell und schattig, Schwanzstreifen */
+#define FILL_FRONT   0
+#define FILL_BACK    1
+#define FILL_FRONT_D 2
+#define FILL_BACK_D  3
+#define FILL_STRIP   4
+
+/* Farbe: Index fuer 16 Farben, dazu der genaue Farbton */
+typedef struct {
+    byte idx, r, g, b;
+} PColor;
+
+static const PColor cWhite  = { C_WHITE,       255, 255, 255 };
+static const PColor cBlack  = { C_BLACK,         0,   0,   0 };
+static const PColor cBlue   = { C_BLUE,          0,  72, 160 };
+static const PColor cRed    = { C_RED,         200,   0,  20 };
+static const PColor cGreen  = { C_GREEN,         0, 128,  40 };
+static const PColor cGray   = { C_DARK_GRAY,   110, 110, 116 };
+static const PColor cLight  = { C_LIGHT_GRAY,  214, 218, 224 };
+static const PColor cSky    = { C_WHITE,       232, 242, 252 };
+static const PColor cShade  = { C_LIGHT_GRAY,  218, 224, 232 };
+static const PColor cStrip  = { C_BROWN,       236, 196,  96 };
+
+/* Papierfarben (Menue Optionen): hell und im Schatten */
+static const PColor paperCol[NUM_PAPER][2] = {
+    { { C_LIGHT_CYAN,  143, 197, 245 }, { C_CYAN,  100, 156, 218 } },  /* blau */
+    { { C_YELLOW,      255, 224, 110 }, { C_BROWN, 222, 180,  60 } },  /* gelb */
+    { { C_LIGHT_RED,   248, 150, 140 }, { C_RED,   212,  98,  92 } },  /* rot */
+    { { C_LIGHT_GREEN, 160, 216, 140 }, { C_GREEN, 108, 172,  96 } }   /* gruen */
+};
+
+#pragma code_seg("DrawCode")
+
+/* ---------- Farben und Text ---------- */
+
+/* Flaechen-, Linien- und Textfarbe setzen */
+static void
+PArea(const PColor *c)
+{
+    if (sRgb) GrSetAreaColor(curGs, CF_RGB, c->r, c->g, c->b);
+    else GrSetAreaColor(curGs, CF_INDEX, c->idx, 0, 0);
+}
+static void
+PLine(const PColor *c)
+{
+    if (sRgb) GrSetLineColor(curGs, CF_RGB, c->r, c->g, c->b);
+    else GrSetLineColor(curGs, CF_INDEX, c->idx, 0, 0);
+}
+static void
+PText(const PColor *c)
+{
+    if (sRgb) GrSetTextColor(curGs, CF_RGB, c->r, c->g, c->b);
+    else GrSetTextColor(curGs, CF_INDEX, c->idx, 0, 0);
+}
+
+static void
+Font(word size, Boolean bold)
+{
+    GrSetFont(curGs, FID_DTC_URW_SANS, MakeWWFixed(size));
+    if (bold) GrSetTextStyle(curGs, TS_BOLD, 0);
+    else GrSetTextStyle(curGs, 0, TS_BOLD);
+}
+
+/* Text rechtsbuendig an x, Text mittig um x */
+static void
+TextRight(const char *s, sword x, sword y)
+{
+    GrDrawText(curGs, x - (sword) GrTextWidth(curGs, s, 0), y, s, 0);
+}
+static void
+TextCenter(const char *s, sword x, sword y)
+{
+    GrDrawText(curGs, x - (sword) GrTextWidth(curGs, s, 0) / 2, y, s, 0);
+}
+
+/* Zahl an einen Text anhaengen */
+static void
+AddNum(char *d, word n)
+{
+    UtilHex32ToAscii(d + strlen(d), n, UHTAF_NULL_TERMINATE);
+}
+
+/***********************************************************************
+ *              AddField
+ ***********************************************************************
+ * ZWECK:       Das n-te Feld einer Liste "a|b|c" an einen Text haengen.
+ * PARAMETER:   d  Ziel
+ *              s  Liste
+ *              n  Feldnummer ab 0
+ ***********************************************************************/
+static void
+AddField(char *d, const char *s, word n)
+{
+    while (n && *s) {
+        if (*s++ == '|') n--;
+    }
+    d += strlen(d);
+    while (*s && *s != '|') *d++ = *s++;
+    *d = 0;
+}
+
+/* Zeilenhoehe zur Schriftgroesse */
+static sword
+LineH(word size)
+{
+    return (sword) (size + size / 4 + 1);
+}
+
+/***********************************************************************
+ *              Wrap
+ ***********************************************************************
+ * ZWECK:       Text mit Zeilenumbruch an Wortgrenzen zeichnen oder nur
+ *              messen. Die Schrift muss schon eingestellt sein.
+ * PARAMETER:   s     Text
+ *              x, y  linke obere Ecke
+ *              w     Breite
+ *              lh    Zeilenhoehe
+ *              draw  FALSE: nur messen
+ * RUECKGABE:   Hoehe aller Zeilen
+ ***********************************************************************/
+static sword
+Wrap(const char *s, sword x, sword y, sword w, sword lh, Boolean draw)
+{
+    word  start = 0, end = 0, i = 0;    /* Zeile = s[start..end) */
+    sword lines = 1;
+
+    for (;;) {
+        while (s[i] == ' ') i++;
+        while (s[i] && s[i] != ' ') i++;        /* i hinter dem naechsten Wort */
+        if (end > start && (sword) GrTextWidth(curGs, s + start, i - start) > w) {
+            if (draw) GrDrawText(curGs, x, y, s + start, end - start);
+            y += lh;
+            lines++;
+            start = end;
+            while (s[start] == ' ') start++;
+        }
+        end = i;
+        if (!s[i]) break;
+    }
+    if (draw && end > start) GrDrawText(curGs, x, y, s + start, end - start);
+    return lines * lh;
+}
+
+/* ---------- Linien und Pfeile ---------- */
+
+/* Feinheit der Zeichnung: 1 = Bildschirm, sonst Drucken mit penSub
+ * Einheiten je Punkt (siehe BeginFine) */
+static word penSub = 1;
+
+/***********************************************************************
+ *              BeginFine / EndFine
+ ***********************************************************************
+ * ZWECK:       Fuer den Druck feiner als 1/72 Zoll zeichnen: Danach gelten
+ *              Koordinaten in 1/sub Punkt. Mit sub = 1 aendert sich nichts.
+ ***********************************************************************/
+static void
+BeginFine(word sub)
+{
+    GrSaveState(curGs);
+    penSub = sub;
+    if (sub > 1) GrApplyScale(curGs, 0x10000L / sub, 0x10000L / sub);
+}
+static void
+EndFine(void)
+{
+    penSub = 1;
+    GrRestoreState(curGs);
+}
+
+/* ganzzahlige Wurzel */
+static word
+Root(dword v)
+{
+    dword r = 0, b = 0x40000000UL;
+
+    while (b > v) b >>= 2;
+    while (b) {
+        if (v >= r + b) {
+            v -= r + b;
+            r = (r >> 1) + b;
+        } else {
+            r >>= 1;
+        }
+        b >>= 2;
+    }
+    return (word) r;
+}
+
+/***********************************************************************
+ *              Seg
+ ***********************************************************************
+ * ZWECK:       Eine gerade Linie. Farbe vorher mit StyleColor setzen.
+ * PARAMETER:   x1 y1 x2 y2  Enden
+ *              wd           Breite in Einheiten
+ *              cap          TRUE: um die halbe Breite verlaengern, damit
+ *                           Ecken schliessen
+ * VORGEHEN:    Auf dem Schirm mit GrDrawLine. Beim Drucken als schmales
+ *              Viereck, denn die Linienbreite wird nicht ueberall mit
+ *              GrApplyScale verkleinert, Flaechen dagegen immer.
+ ***********************************************************************/
+static void
+Seg(sword x1, sword y1, sword x2, sword y2, word wd, Boolean cap)
+{
+    Point  pt[4];
+    sdword dx = x2 - x1, dy = y2 - y1;
+    sword  len, nx, ny, ex, ey;
+
+    if (penSub == 1) {
+        GrSetLineWidth(curGs, MakeWWFixed(wd));
+        GrDrawLine(curGs, x1, y1, x2, y2);
+        return;
+    }
+    len = (sword) Root((dword) (dx * dx + dy * dy));
+    if (len < 1) return;
+    ex = (sword) (dx * wd / 2 / len);           /* halbe Breite laengs ... */
+    ey = (sword) (dy * wd / 2 / len);
+    nx = -ey;                                   /* ... und quer */
+    ny = ex;
+    if (!cap) ex = ey = 0;
+    pt[0].P_x = x1 - ex + nx;
+    pt[0].P_y = y1 - ey + ny;
+    pt[1].P_x = x2 + ex + nx;
+    pt[1].P_y = y2 + ey + ny;
+    pt[2].P_x = x2 + ex - nx;
+    pt[2].P_y = y2 + ey - ny;
+    pt[3].P_x = x1 - ex - nx;
+    pt[3].P_y = y1 - ey - ny;
+    GrFillPolygon(curGs, ODD_EVEN, pt, 4);
+}
+
+/* Linienzug; closed: letzten Punkt mit dem ersten verbinden */
+static void
+Path(const Point *pt, word n, word wd, Boolean closed)
+{
+    word i;
+
+    if (penSub == 1) {
+        GrSetLineWidth(curGs, MakeWWFixed(wd));
+        if (closed) GrDrawPolygon(curGs, pt, n);
+        else GrDrawPolyline(curGs, pt, n);
+        return;
+    }
+    for (i = 0; i + 1 < n; i++) {
+        Seg(pt[i].P_x, pt[i].P_y, pt[i + 1].P_x, pt[i + 1].P_y, wd, TRUE);
+    }
+    if (closed) Seg(pt[n - 1].P_x, pt[n - 1].P_y, pt[0].P_x, pt[0].P_y, wd, TRUE);
+}
+
+/***********************************************************************
+ *              DashLine
+ ***********************************************************************
+ * ZWECK:       Falt- oder Schnittlinie als Striche und Punkte. Die
+ *              Striche werden selbst gezeichnet, damit sie bei jeder
+ *              Vergroesserung und auf jedem Drucker gleich aussehen.
+ * PARAMETER:   p     x1 y1 x2 y2 laenge ux uy (Richtung mal 1000)
+ *              stil  LN_VALLEY, LN_MOUNTAIN oder LN_CUT
+ *              u     Einheit: ein Bildpunkt, beim Drucken 1/2 Punkt
+ ***********************************************************************/
+static void
+DashLine(const sword *p, word stil, sword u)
+{
+    /* abwechselnd Strich und Luecke, in Bildpunkten */
+    static const byte dash[3][4] = {
+        { 6, 4, 6, 4 }, { 9, 3, 2, 3 }, { 3, 3, 3, 3 }
+    };
+    sdword t = 0, e, len = p[4];
+    word   i = 0;
+
+    if (stil < LN_VALLEY || stil > LN_CUT) stil = LN_VALLEY;
+    if (u < 1) u = 1;
+    while (t < len) {
+        e = t + (sdword) dash[stil - LN_VALLEY][i & 3] * u;
+        if (e > len) e = len;
+        if (!(i & 1)) {
+            Seg(p[0] + (sword) (t * p[5] / 1000), p[1] + (sword) (t * p[6] / 1000),
+                p[0] + (sword) (e * p[5] / 1000), p[1] + (sword) (e * p[6] / 1000),
+                2 * u, FALSE);
+        }
+        t = e;
+        i++;
+    }
+}
+
+/* Farbe zu einem Linienstil, fuer Linien und als Flaeche (siehe Seg) */
+static void
+StyleColor(word stil)
+{
+    const PColor *c = stil == LN_VALLEY ? &cRed : stil == LN_MOUNTAIN ? &cBlue :
+                      stil == LN_CUT ? &cGreen : stil == LN_CREASE ? &cGray : &cBlack;
+    PLine(c);
+    PArea(c);
+}
+
+/* Pfeilspitze in x/y, Richtung ux/uy (mal 1000), h = Laenge */
+static void
+ArrowHead(sword x, sword y, sword ux, sword uy, sword h)
+{
+    Point pt[3];
+    sword bx = x - (sword) ((sdword) ux * h / 1000);
+    sword by = y - (sword) ((sdword) uy * h / 1000);
+    sword nx = (sword) ((sdword) uy * h / 2400);
+    sword ny = (sword) ((sdword) ux * h / 2400);
+
+    pt[0].P_x = x;
+    pt[0].P_y = y;
+    pt[1].P_x = bx + nx;
+    pt[1].P_y = by - ny;
+    pt[2].P_x = bx - nx;
+    pt[2].P_y = by + ny;
+    GrFillPolygon(curGs, ODD_EVEN, pt, 3);
+}
+
+/* Abbildung vom Schrittbild auf den Schirm oder das Druckblatt, gesetzt
+ * von DrawPic: Mitte des Bildes, Mitte des Rechtecks, Massstab (WWFixed) */
+static sword   mapCx, mapCy, mapX, mapY;
+static sdword  mapS;
+static Point   mapPt[MAX_POINTS];
+
+static sword
+MapX(sword v)
+{
+    return mapX + (sword) (((sdword) (v - mapCx) * mapS + 0x8000L) >> 16);
+}
+static sword
+MapY(sword v)
+{
+    return mapY + (sword) (((sdword) (v - mapCy) * mapS + 0x8000L) >> 16);
+}
+
+/* n Punkte aus der Liste p umrechnen, Ergebnis in mapPt */
+static void
+MapPoints(const sword *p, word n)
+{
+    word i;
+
+    if (n > MAX_POINTS) n = MAX_POINTS;
+    for (i = 0; i < n; i++, p += 2) {
+        mapPt[i].P_x = MapX(p[0]);
+        mapPt[i].P_y = MapY(p[1]);
+    }
+}
+
+/***********************************************************************
+ *              DrawPic
+ ***********************************************************************
+ * ZWECK:       Ein Schrittbild in ein Rechteck einpassen und zeichnen.
+ * AUFGERUFEN:  Uebersicht, Schrittseiten und Drucken
+ * PARAMETER:   p           Schrittbild (beginnt mit l t r b)
+ *              x, y, w, h  Rechteck
+ *              sub         Feinheit: Bildschirm 1, Drucker PRT_SUB
+ *              size        Schriftgroesse fuer Masse, 0 = ohne Masse
+ * VORGEHEN:    Die Punkte werden selbst umgerechnet (MapPoints). Weil
+ *              GEOS hier ganze Zahlen erwartet, ein Druckpunkt aber nur
+ *              1/72 Zoll fein ist, wird beim Drucken sub-fach vergroessert
+ *              gerechnet und mit GrApplyScale wieder verkleinert.
+ *              Kleine Teile werden hoechstens so weit vergroessert, dass
+ *              10 cm Papier das Rechteck fuellen.
+ ***********************************************************************/
+static void
+DrawPic(const sword *p, sword x, sword y, sword w, sword h, word sub, word size)
+{
+    static char t[12];
+    sdword  s2;
+    sword   q[7], dx = 0, dy = 0;
+    sword   unit = sub > 1 ? sub / 2 : 1;       /* duenne Linie */
+    word    n, i, stil, mm;
+    word    numDim = 0;
+    sword   dimX[2], dimY[2];                   /* Masszahlen kommen zuletzt */
+    word    dimMM[2];
+    Boolean dimV[2];
+
+    if (w < 8 || h < 8) return;
+    mapS = ((sdword) w * sub << 16) / (p[2] - p[0] + 1);
+    s2 = ((sdword) h * sub << 16) / (p[3] - p[1] + 1);
+    if (s2 < mapS) mapS = s2;
+    s2 = ((sdword) (w < h ? w : h) * sub << 16) / 1000;
+    if (s2 < mapS) mapS = s2;
+    mapCx = (p[0] + p[2]) / 2;
+    mapCy = (p[1] + p[3]) / 2;
+    mapX = (x + w / 2) * (sword) sub;
+    mapY = (y + h / 2) * (sword) sub;
+    p += 4;
+
+    BeginFine(sub);
+    GrSetLineJoin(curGs, LJ_BEVELED);           /* keine Dornen an spitzen Ecken */
+
+    while (*p != PIC_END) {
+        switch (*p++) {
+        case PIC_POLY:
+            stil = *p++;
+            n = *p++;
+            MapPoints(p, n);
+            PArea(stil == FILL_FRONT ? &cWhite : stil == FILL_FRONT_D ? &cShade :
+                  stil == FILL_STRIP ? &cStrip :
+                  &paperCol[sPaper][stil == FILL_BACK_D ? 1 : 0]);
+            GrFillPolygon(curGs, ODD_EVEN, mapPt, n);
+            StyleColor(LN_EDGE);
+            Path(mapPt, n, unit, TRUE);
+            p += 2 * n;
+            break;
+        case PIC_LINE:
+            StyleColor(*p++);
+            n = *p++;
+            MapPoints(p, n);
+            Path(mapPt, n, unit, FALSE);
+            p += 2 * n;
+            break;
+        case PIC_FOLD:
+            stil = *p++;
+            q[0] = MapX(p[0]);
+            q[1] = MapY(p[1]);
+            q[2] = MapX(p[2]);
+            q[3] = MapY(p[3]);
+            q[4] = (sword) (((sdword) p[4] * mapS) >> 16);
+            q[5] = p[5];
+            q[6] = p[6];
+            StyleColor(stil);
+            DashLine(q, stil, unit);
+            p += 7;
+            break;
+        case PIC_ARROW:
+            stil = *p++;
+            n = p[4];
+            MapPoints(p + 5, n);
+            StyleColor(LN_EDGE);
+            if (stil == AR_BACK) {
+                for (i = 1; i + 1 < n; i += 2) {   /* endet an der Spitze */
+                    Seg(mapPt[i].P_x, mapPt[i].P_y,
+                        mapPt[i + 1].P_x, mapPt[i + 1].P_y, 2 * unit, FALSE);
+                }
+            } else {
+                Path(mapPt, n, 2 * unit, FALSE);
+            }
+            /* Spitze hoechstens halb so lang wie der ganze Pfeil */
+            dx = mapPt[n - 1].P_x - mapPt[0].P_x;
+            dy = mapPt[n - 1].P_y - mapPt[0].P_y;
+            if (dx < 0) dx = -dx;
+            if (dy < 0) dy = -dy;
+            dx = (dx > dy ? dx : dy) / 2;
+            if (dx > 11 * unit) dx = 11 * unit;
+            ArrowHead(mapPt[n - 1].P_x, mapPt[n - 1].P_y, p[0], p[1], dx);
+            if (stil == AR_BOTH) {
+                ArrowHead(mapPt[0].P_x, mapPt[0].P_y, p[2], p[3], dx);
+            }
+            p += 5 + 2 * n;
+            break;
+        case PIC_DIM:
+            q[0] = MapX(p[0]);
+            q[1] = MapY(p[1]);
+            q[2] = MapX(p[2]);
+            q[3] = MapY(p[3]);
+            i = q[0] == q[2];                   /* senkrechtes Mass? */
+            dx = i ? 3 * unit : 0;
+            dy = i ? 0 : 3 * unit;
+            StyleColor(LN_EDGE);
+            Seg(q[0], q[1], q[2], q[3], unit, FALSE);
+            Seg(q[0] - dx, q[1] - dy, q[0] + dx, q[1] + dy, unit, FALSE);
+            Seg(q[2] - dx, q[3] - dy, q[2] + dx, q[3] + dy, unit, FALSE);
+            if (numDim < 2) {
+                dimX[numDim] = (q[0] + q[2]) / 2 / (sword) sub;
+                dimY[numDim] = (q[1] + q[3]) / 2 / (sword) sub;
+                dimV[numDim] = i;
+                dimMM[numDim++] = p[4];
+            }
+            p += 5;
+            break;
+        default:                                /* unbekannter Befehl */
+            EndFine();
+            return;
+        }
+    }
+    EndFine();
+
+    if (!size) return;
+    PText(&cBlack);
+    Font(size, FALSE);
+    for (i = 0; i < numDim; i++) {
+        mm = dimMM[i];
+        t[0] = 0;
+        AddNum(t, mm);
+        strcat(t, " mm");
+        if (dimV[i]) GrDrawText(curGs, dimX[i] + 5, dimY[i] - (sword) size / 2 - 1, t, 0);
+        else TextCenter(t, dimX[i], dimY[i] + 3);
+    }
+}
+
+/* Schrittbild Nummer n (ab 1) des geladenen Fliegers */
+static const sword *
+StepPic(word n)
+{
+    const sword *w = (const sword *) LMemDeref(planPics[sSel]);
+    return w + w[n];
+}
+
+/***********************************************************************
+ *              Legend
+ ***********************************************************************
+ * ZWECK:       Zeichenerklaerung: rot gestrichelt = nach vorn falten,
+ *              blau Strich-Punkt = nach hinten, gruen = schneiden.
+ * PARAMETER:   x, y  linke Kante und Mitte der Zeile
+ *              sub   Feinheit wie bei DrawPic
+ *              size  Schriftgroesse
+ ***********************************************************************/
+static void
+Legend(sword x, sword y, word sub, word size)
+{
+    static char t[40];
+    sword  p[7];
+    word   i;
+
+    PText(&cBlack);
+    Font(size, FALSE);
+    for (i = 0; i < 3; i++) {
+        p[0] = x * (sword) sub;
+        p[1] = p[3] = y * (sword) sub;
+        p[2] = p[0] + 24 * (sword) sub;
+        p[4] = 24 * (sword) sub;
+        p[5] = 1000;
+        p[6] = 0;
+        BeginFine(sub);
+        StyleColor(LN_VALLEY + i);
+        DashLine(p, LN_VALLEY + i, sub > 1 ? sub / 2 : 1);
+        EndFine();
+        t[0] = 0;
+        AddField(t, STR(@StrLegende), i);
+        GrDrawText(curGs, x + 28, y - (sword) size / 2 - 1, t, 0);
+        x += 28 + (sword) GrTextWidth(curGs, t, 0) + 12;
+    }
+}
+
+#pragma code_seg()

@@ -1,0 +1,644 @@
+/***********************************************************************
+ *
+ *  PROJEKT:   Papierflieger 1.0 fuer FreeGEOS
+ *  DATEI:     papfl.goc  -  Hauptdatei: Klassen, Oberflaeche, Nachrichten
+ *
+ *  Faltanleitungen fuer 24 Papierflieger, Schritt fuer Schritt am
+ *  Bildschirm oder als Blatt zum Ausdrucken. Zu jedem Flieger laesst sich
+ *  ausserdem eine Faltvorlage in Originalgroesse drucken: ein A4-Blatt
+ *  mit allen Falzlinien.
+ *
+ *  SPDX-License-Identifier: Apache-2.0
+ *  2026 (c) Johannes Moeller, Syhra
+ *
+ ***********************************************************************/
+
+/* So liest sich das Programm:
+ *   papfl.goc     diese Datei: Klassen, Menues, Druckdialog, globaler
+ *                 Zustand, ganz unten die Nachrichten (@method)
+ *   pdaten.goh    alle Flieger: Texte, Schrittbilder, Faltvorlagen
+ *                 (erzeugt aus tools/flieger.py)
+ *   pbild.goh     ein Schrittbild zeichnen, Text umbrechen
+ *   pseite.goh    die Bildschirmseiten (Uebersicht, Info, Schritt, alle)
+ *   pdruck.goh    die Druckseiten (Anleitung, Faltvorlage)
+ *   pablauf.goh   Ablauf: Flieger laden, blaettern, Maus, Tastatur
+ *   picon.goh, plogo.goh   Programmsymbol und Logo
+ *
+ * Ablauf: Alles geht ueber das Objekt PPanel. Menues und Knoepfe schicken
+ * ihm Nachrichten, Maus und Tastatur kommen ueber PContent, und auch das
+ * PrintControl meldet sich dort (MSG_PRINT_START_PRINTING). PPanel aendert
+ * den Zustand (pablauf.goh) und laesst neu zeichnen (pseite.goh).
+ */
+
+@include <stdapp.goh>
+@include <spool.goh>
+@include <Objects/helpCC.goh>
+#include <print.h>
+#include <string.h>
+#include <input.h>
+#include <initfile.h>
+
+/***********************************************************************
+ *              Konstanten
+ ***********************************************************************/
+
+#define HELP_FILE    "Papierflieger Hilfe"  /* USERDATA\HELP */
+#define INI_CAT      "Papierflieger"        /* Abschnitt in GEOS.INI */
+
+/* Ansichten */
+#define V_LIST       0          /* Uebersicht aller Flieger */
+#define V_PLAN       1          /* ein Flieger: Infoseite oder ein Schritt */
+#define V_ALL        2          /* ein Flieger: alle Schritte auf einmal */
+
+/* Arten; zugleich Feldnummer in StrArten und Bit in sFilter */
+#define KIND_ALL     0xffff     /* Uebersicht: alle Arten zeigen */
+
+/* Was gedruckt wird (Bitmaske, Kaestchen im Druckdialog) */
+#define PRT_GUIDE    1          /* Anleitung mit allen Schritten */
+#define PRT_FOLD     2          /* Faltvorlage 1:1 */
+
+#define NUM_PAPER    4          /* Papierfarben */
+#define NUM_STARS    4          /* hoechste Schwierigkeit */
+
+/* Druckblatt A4 in Punkt (1/72 Zoll) */
+#define PAGE_W       595
+#define PAGE_H       842
+#define PAGE_MARGIN  18         /* so viel laesst der Drucker frei */
+
+/* Aufteilung der Anzeige in Bildpunkten */
+#define HDR_H        26         /* Kopfleiste */
+#define FTR_H        28         /* Fussleiste */
+#define MARGIN       12
+#define BOX_W        20         /* Nummernfelder in der Fussleiste */
+#define VIEW_W       612        /* Startgroesse, passt auf VGA 640x480 */
+#define VIEW_H       350
+#define MIN_VIEW_W   560
+#define MIN_VIEW_H   300
+
+/***********************************************************************
+ *              Klassen
+ ***********************************************************************/
+
+@class PProcessClass, GenProcessClass;
+@endc;
+
+/* Inhalt der Ansicht: meldet Groessenaenderungen, faengt Tasten ab */
+@class PContentClass, VisContentClass;
+@endc;
+
+/* Die Zeichenflaeche und zugleich die Steuerzentrale: Alle Menuepunkte
+ * und Knoepfe schicken ihre Nachricht hierher. */
+@class PPanelClass, VisClass;
+    @message void MSG_PP_LIST();            /* zur Uebersicht */
+    @message void MSG_PP_ALL();             /* alle Schritte zeigen */
+    @message void MSG_PP_NEXT();            /* naechster Schritt */
+    @message void MSG_PP_PREV();
+    @message void MSG_PP_NEXT_PLANE();      /* naechster Flieger */
+    @message void MSG_PP_PREV_PLANE();
+    @message (GEN_ITEM_GROUP_APPLY_MSG) MSG_PP_SET_FILTER;
+    @message (GEN_ITEM_GROUP_APPLY_MSG) MSG_PP_SET_PAPER;
+@endc;
+
+/* neverSaved: Der Prozess-Zustand wird nicht in eine Datei gesichert */
+@classdecl PProcessClass, neverSaved;
+@classdecl PContentClass;
+@classdecl PPanelClass;
+
+/***********************************************************************
+ *              Programm, Symbol, Texte
+ ***********************************************************************/
+
+@start AppResource;
+
+@object GenApplicationClass PApp = {
+    GI_visMoniker = list { @PTextMoniker, @PLargeIconMoniker,
+                           @PSmallIconMoniker, @PTinyIconMoniker,
+                           @PMiniIconMoniker };
+    GI_comp = @PPrimary;
+    gcnList(MANUFACTURER_ID_GEOWORKS, GAGCNLT_WINDOWS) = @PPrimary;
+    gcnList(MANUFACTURER_ID_GEOWORKS, GAGCNLT_SELF_LOAD_OPTIONS) = @PPrintControl;
+    ATTR_GEN_APPLICATION_PRINT_CONTROL = @PPrintControl;
+    ATTR_GEN_HELP_FILE = HELP_FILE;
+}
+
+@visMoniker PTextMoniker = "Papierflieger";
+
+@end AppResource;
+
+@start ICONRESOURCE, data;
+@include "picon.goh"
+@include "plogo.goh"
+@end ICONRESOURCE;
+
+/* Alle Texte der Anzeige - im ResEdit uebersetzbar. Listen sind mit "|"
+ * getrennt (siehe AddField). Umlaute im GEOS-Zeichensatz als Oktalzahl:
+ * \212 = ae, \232 = oe, \237 = ue, \200 \205 \206 = Ae Oe Ue, \247 = ss. */
+@start StringsUI, data;
+
+@chunk char StrTitel[]    = "Papierflieger";
+@chunk char StrArten[]    = "Weitflug|Gleiter|Kunstflug|Besondere";
+@chunk char StrSchritt[]  = "Schritt ";
+@chunk char StrSchritte[] = " Schritte";
+@chunk char StrVon[]      = " von ";
+@chunk char StrAlle[]     = "Alle Schritte";
+@chunk char StrFlieger[]  = " Flieger";
+/* Infoseite: Beschriftungen und Ueberschrift */
+@chunk char StrInfo[]     = "Art: |Papier: |Schwierigkeit: ";
+@chunk char StrWurf[]     = "So fliegt er am besten";
+@chunk char StrLos[]      = "Mit \343Weiter\322 oder der Pfeiltaste beginnen.";
+/* Zeichenerklaerung: Talfalte, Bergfalte, Schnitt */
+@chunk char StrLegende[]  = "nach vorn falten|nach hinten falten|schneiden";
+/* Druckseiten */
+@chunk char StrFuss[]     = "Papierflieger f\237r FreeGEOS";
+@chunk char StrVorlage[]  = ": Faltvorlage in Originalgr\232\247e, bedruckte Seite nach oben legen. Zahl = Schritt der Anleitung.";
+
+@end StringsUI;
+
+/* Flieger: Bloecke Plan0..Plan23 und Thumbs, Tabellen planText usw. */
+@include "pdaten.goh"
+
+/***********************************************************************
+ *              Hauptfenster
+ ***********************************************************************/
+
+@start Interface;
+
+/* GA_KBD_SEARCH_PATH: GEOS sucht Tastenkuerzel (GI_kbdAccelerator) nur in
+ * Zweigen, die so gekennzeichnet sind - vom Fenster bis zum Menuepunkt. */
+@object GenPrimaryClass PPrimary = {
+    GI_attrs = @default | GA_KBD_SEARCH_PATH;
+    GI_comp = @PFileMenu, @PPlaneMenu, @POptMenu, @PView, @PToolbar,
+              @PAboutDialog;
+    HINT_SIZE_WINDOW_AS_DESIRED;
+    HINT_CENTER_WINDOW;
+    ATTR_GEN_HELP_CONTEXT = "TOC";
+}
+
+/* ---------- Datei (Beenden fuegt die UI selbst an) ---------- */
+
+@object GenInteractionClass PFileMenu = {
+    GI_attrs = @default | GA_KBD_SEARCH_PATH;
+    GI_comp = @PPrintControl, @PInfoTrigger;
+    GII_visibility = GIV_POPUP;
+    ATTR_GEN_INTERACTION_GROUP_TYPE = (GIGT_FILE_MENU);
+}
+
+/* Drucken: Das PrintControl zeigt seinen Dialog selbst, ergaenzt um die
+ * Kaestchen aus PPrintOpts. Danach bekommt PPanel die Nachricht
+ * MSG_PRINT_START_PRINTING. Seitenbereich und Textmodus gibt es nicht. */
+@object PrintControlClass PPrintControl = {
+    GI_states = @default | GS_ENABLED;
+    PCI_attrs = @default & ~(PCA_TEXT_MODE | PCA_PAGE_CONTROLS);
+    PCI_output = @PPanel;
+    PCI_docNameOutput = @PPanel;
+    PCI_docSizeInfo = { PAGE_W, PAGE_H, PT_PAPER,
+                        { PAGE_MARGIN, PAGE_MARGIN, PAGE_MARGIN, PAGE_MARGIN } };
+    ATTR_GEN_INTERACTION_GROUP_TYPE = GIGT_PRINT_GROUP;
+    ATTR_GEN_CONTROL_PROHIBIT_UI = PRINTCF_FAX_TRIGGER;
+    ATTR_PRINT_CONTROL_APP_UI = @PPrintOpts;
+}
+
+@object GenTriggerClass PInfoTrigger = {
+    GI_visMoniker = 'I', "Info \237ber Papierflieger";
+    GTI_destination = @PAboutDialog;
+    GTI_actionMsg = MSG_GEN_INTERACTION_INITIATE;
+    HINT_TRIGGER_BRINGS_UP_WINDOW;
+}
+
+/* Info-Fenster wie bei Rechner, Metronom und Fahrschule */
+@object GenInteractionClass PAboutDialog = {
+    GI_visMoniker = "Info \237ber Papierflieger";
+    GI_comp = @PAboutLine1, @PAboutLine2, @PAboutLogoGlyph,
+              @PAboutLine4, @PAboutLine5, @PAboutOK;
+    GII_visibility = GIV_DIALOG;
+    GII_attrs = @default | GIA_MODAL | GIA_NOT_USER_INITIATABLE;
+    HINT_CENTER_CHILDREN_HORIZONTALLY;
+}
+@object GenGlyphClass PAboutLine1 = { GI_visMoniker = "Papierflieger"; }
+@object GenGlyphClass PAboutLine2 = { GI_visMoniker = "Version 1.0"; }
+@object GenGlyphClass PAboutLogoGlyph = { GI_visMoniker = list { @PAboutLogo }; }
+@object GenGlyphClass PAboutLine4 = { GI_visMoniker = "2026 \251 by M\232llerjaner"; }
+@object GenGlyphClass PAboutLine5 = { GI_visMoniker = "Johannes M\232ller, Syhra"; }
+/* VMO_CANCEL: auch Esc schliesst das Fenster */
+@object GenTriggerClass PAboutOK = {
+    GI_visMoniker = @VMO_CANCEL, "OK";
+    GI_attrs = @default | GA_SIGNAL_INTERACTION_COMPLETE;
+    HINT_SEEK_REPLY_BAR;
+    HINT_DEFAULT_DEFAULT_ACTION;
+}
+
+/* ---------- Flieger ---------- */
+
+@object GenInteractionClass PPlaneMenu = {
+    GI_attrs = @default | GA_KBD_SEARCH_PATH;
+    GI_visMoniker = 'F', "Flieger";
+    GI_comp = @PListTrigger, @PAllTrigger, @PNextTrigger, @PPrevTrigger,
+              @PFilterMenu;
+    GII_visibility = GIV_POPUP;
+}
+@object GenTriggerClass PListTrigger = {
+    /* ohne Kuerzel: goc zaehlt den Oktalcode als vier Zeichen und wuerde
+     * dahinter den falschen Buchstaben unterstreichen */
+    GI_visMoniker = "\206bersicht";
+    GI_kbdAccelerator = control 'u';
+    GI_attrs = @default | GA_KBD_SEARCH_PATH;
+    GTI_destination = @PPanel;  GTI_actionMsg = MSG_PP_LIST;
+}
+@object GenTriggerClass PAllTrigger = {
+    GI_visMoniker = 'A', "Alle Schritte";
+    GI_kbdAccelerator = control 'a';
+    GI_attrs = @default | GA_KBD_SEARCH_PATH;
+    GTI_destination = @PPanel;  GTI_actionMsg = MSG_PP_ALL;
+}
+@object GenTriggerClass PNextTrigger = {
+    GI_visMoniker = 'N', "N\212chster Flieger";
+    GI_kbdAccelerator = control 'n';
+    GI_attrs = @default | GA_KBD_SEARCH_PATH;
+    GTI_destination = @PPanel;  GTI_actionMsg = MSG_PP_NEXT_PLANE;
+}
+@object GenTriggerClass PPrevTrigger = {
+    GI_visMoniker = 'V', "Voriger Flieger";
+    GI_kbdAccelerator = control 'v';
+    GI_attrs = @default | GA_KBD_SEARCH_PATH;
+    GTI_destination = @PPanel;  GTI_actionMsg = MSG_PP_PREV_PLANE;
+}
+
+/* Uebersicht auf eine Art beschraenken; Kennungen wie in planKind */
+@object GenInteractionClass PFilterMenu = {
+    GI_visMoniker = 'z', "Anzeigen";
+    GI_comp = @PFilterList;
+    GII_visibility = GIV_POPUP;
+}
+@object GenItemGroupClass PFilterList = {
+    GI_comp = @PFltAll, @PFlt0, @PFlt1, @PFlt2, @PFlt3;
+    GIGI_selection = KIND_ALL;
+    GIGI_destination = @PPanel;
+    GIGI_applyMsg = MSG_PP_SET_FILTER;
+}
+@object GenItemClass PFltAll = { GI_visMoniker = 'A', "Alle";      GII_identifier = KIND_ALL; }
+@object GenItemClass PFlt0   = { GI_visMoniker = 'W', "Weitflug";  GII_identifier = 0; }
+@object GenItemClass PFlt1   = { GI_visMoniker = 'G', "Gleiter";   GII_identifier = 1; }
+@object GenItemClass PFlt2   = { GI_visMoniker = 'K', "Kunstflug"; GII_identifier = 2; }
+@object GenItemClass PFlt3   = { GI_visMoniker = 'B', "Besondere"; GII_identifier = 3; }
+
+/* ---------- Optionen ---------- */
+
+@object GenInteractionClass POptMenu = {
+    GI_visMoniker = 'O', "Optionen";
+    GI_comp = @PPaperMenu;
+    GII_visibility = GIV_POPUP;
+}
+@object GenInteractionClass PPaperMenu = {
+    GI_visMoniker = 'P', "Papierfarbe";
+    GI_comp = @PPaperList;
+    GII_visibility = GIV_POPUP;
+}
+/* Reihenfolge wie paperCol in pbild.goh */
+@object GenItemGroupClass PPaperList = {
+    GI_comp = @PPap0, @PPap1, @PPap2, @PPap3;
+    GIGI_selection = 0;
+    GIGI_destination = @PPanel;
+    GIGI_applyMsg = MSG_PP_SET_PAPER;
+}
+@object GenItemClass PPap0 = { GI_visMoniker = 'B', "Blau"; GII_identifier = 0; }
+@object GenItemClass PPap1 = { GI_visMoniker = 'e', "Gelb"; GII_identifier = 1; }
+@object GenItemClass PPap2 = { GI_visMoniker = 'R', "Rot";  GII_identifier = 2; }
+@object GenItemClass PPap3 = { GI_visMoniker = 'G', "Gr\237n"; GII_identifier = 3; }
+
+/* ---------- Anzeige und Knopfleiste ---------- */
+
+/* Die Ansicht waechst mit dem Fenster. Menuekuerzel (Strg, Alt) wertet sie
+ * selbst aus, alle anderen Tasten gehen an PContent. */
+@object GenViewClass PView = {
+    GVI_content = @PContent;
+    GVI_attrs = @default | GVA_FOCUSABLE;
+    GVI_color = { C_WHITE, 0, 0, 0 };
+    HINT_EXPAND_WIDTH_TO_FIT_PARENT;
+    HINT_EXPAND_HEIGHT_TO_FIT_PARENT;
+    HINT_INITIAL_SIZE = { SST_PIXELS | VIEW_W, SST_PIXELS | VIEW_H, 0 };
+    HINT_MINIMUM_SIZE = { SST_PIXELS | MIN_VIEW_W, SST_PIXELS | MIN_VIEW_H, 0 };
+    HINT_DEFAULT_FOCUS;
+    HINT_DEFAULT_TARGET;
+}
+
+/* Knoepfe, die gerade nichts bewirken, graut UpdateButtons aus. */
+@object GenInteractionClass PToolbar = {
+    GI_comp = @PBList, @PBPrev, @PBNext, @PBAll, @PBPrint;
+    HINT_ORIENT_CHILDREN_HORIZONTALLY;
+    HINT_EXPAND_WIDTH_TO_FIT_PARENT;
+    HINT_FULL_JUSTIFY_CHILDREN_HORIZONTALLY;
+}
+@object GenTriggerClass PBList = {
+    GI_visMoniker = "\206bersicht";
+    GTI_destination = @PPanel;  GTI_actionMsg = MSG_PP_LIST;
+}
+@object GenTriggerClass PBPrev = {
+    GI_visMoniker = "Zur\237ck";
+    GTI_destination = @PPanel;  GTI_actionMsg = MSG_PP_PREV;
+}
+@object GenTriggerClass PBNext = {
+    GI_visMoniker = "Weiter";
+    GTI_destination = @PPanel;  GTI_actionMsg = MSG_PP_NEXT;
+}
+@object GenTriggerClass PBAll = {
+    GI_visMoniker = "Alle Schritte";
+    GTI_destination = @PPanel;  GTI_actionMsg = MSG_PP_ALL;
+}
+@object GenTriggerClass PBPrint = {
+    GI_visMoniker = "Drucken ...";
+    GTI_destination = @PPrintControl;
+    GTI_actionMsg = MSG_PRINT_CONTROL_INITIATE_PRINT;
+}
+
+@end Interface;
+
+/* Eigene Kaestchen im Druckdialog. Das PrintControl haengt den Baum ein
+ * und macht ihn sichtbar; er darf hier noch nicht USABLE sein. */
+@start PrintUI;
+
+@object GenInteractionClass PPrintOpts = {
+    GI_comp = @PPrintList;
+    GI_states = @default & ~GS_USABLE;
+}
+@object GenBooleanGroupClass PPrintList = {
+    GI_visMoniker = "Drucken:";
+    GI_comp = @PPrtGuide, @PPrtFold;
+    GBGI_selectedBooleans = PRT_GUIDE;
+}
+@object GenBooleanClass PPrtGuide = {
+    GI_visMoniker = 'n', "Anleitung mit allen Schritten";
+    GBI_identifier = PRT_GUIDE;
+}
+@object GenBooleanClass PPrtFold = {
+    GI_visMoniker = 'F', "Faltvorlage 1:1 (Falzlinien auf A4)";
+    GBI_identifier = PRT_FOLD;
+}
+
+@end PrintUI;
+
+/* Inhalt der Ansicht: immer so gross wie sie, mit PPanel als Kind */
+@start Content;
+
+@object PContentClass PContent = {
+    VCI_comp = @PPanel;
+    VCNI_view = PView;
+    VCNI_attrs = @default | VCNA_SAME_WIDTH_AS_VIEW | VCNA_SAME_HEIGHT_AS_VIEW;
+}
+@object PPanelClass PPanel = {
+}
+
+@end Content;
+
+/***********************************************************************
+ *              Globaler Zustand
+ ***********************************************************************/
+
+static word    sView = V_LIST;          /* V_LIST, V_PLAN, V_ALL */
+static word    sSel;                    /* gewaehlter Flieger; sein Block
+                                         * ist gesperrt (siehe LoadPlane) */
+static word    sStep;                   /* 0 = Infoseite, sonst Schritt */
+static word    sFilter = KIND_ALL;      /* Art in der Uebersicht */
+static word    sPaper;                  /* Papierfarbe 0 bis 3 */
+
+/* Uebersicht: Flieger der gewaehlten Art und Raster der Karten */
+static byte    sVis[NUM_PLANES];
+static word    sNumVis;
+static word    sCols;
+static sword   sCardW, sCardH;
+
+/* Zeichnen: GState, Groesse und Nullpunkt der Flaeche */
+static GStateHandle curGs;
+static word    sW = VIEW_W, sH = VIEW_H;
+static sword   sOrgX, sOrgY;
+static Boolean sOpen;                   /* Fenster ist zu sehen */
+static Boolean sRgb;                    /* mindestens 256 Farben */
+
+/* Text aus StringsUI; der Block ist waehrend der Laufzeit gesperrt, siehe
+ * MSG_GEN_PROCESS_OPEN_APPLICATION. PTXT: Texte des geladenen Fliegers. */
+#define STR(o)       ((char *) LMemDeref(o))
+#define PTXT         ((char *) LMemDeref(planText[sSel]))
+
+/* Felder in den Texten eines Fliegers (siehe pdaten.goh) */
+#define F_NAME       0
+#define F_SHEET      1
+#define F_ABOUT      2
+#define F_THROW      3
+#define F_STEP       3                  /* + Schrittnummer ab 1 */
+
+@include "pbild.goh"
+@include "pseite.goh"
+@include "pdruck.goh"
+@include "pablauf.goh"
+
+/***********************************************************************
+ *              Prozess: Start und Ende
+ ***********************************************************************/
+
+/***********************************************************************
+ *              MSG_GEN_PROCESS_OPEN_APPLICATION (PProcessClass)
+ ***********************************************************************
+ * ZWECK:       Programmstart: Texte sperren, Einstellungen lesen,
+ *              Farbtiefe feststellen.
+ * AUFGERUFEN:  System beim Programmstart
+ * PARAMETER:   attachFlags, launchBlock, extraState (nicht benutzt)
+ ***********************************************************************/
+@method PProcessClass, MSG_GEN_PROCESS_OPEN_APPLICATION
+{
+    DisplayScheme ds;
+    byte          dc;
+
+    MemLock(OptrToHandle(@StrTitel));
+    ReadSettings();
+    MemLock(OptrToHandle(planText[sSel]));
+    MakeVisible();
+
+    @callsuper();
+
+    @call PApp::MSG_GEN_APPLICATION_GET_DISPLAY_SCHEME(&ds);
+    dc = (ds.DS_displayType & DT_DISP_CLASS) >> DT_DISP_CLASS_OFFSET;
+    sRgb = (dc == DC_COLOR_8 || dc == DC_CF_RGB);
+    @call PPaperList::MSG_GEN_ITEM_GROUP_SET_SINGLE_SELECTION(sPaper, FALSE);
+    @call PFilterList::MSG_GEN_ITEM_GROUP_SET_SINGLE_SELECTION(sFilter, FALSE);
+    @send PPanel::MSG_PP_LIST();
+}
+
+/***********************************************************************
+ *              MSG_GEN_PROCESS_CLOSE_APPLICATION (PProcessClass)
+ ***********************************************************************
+ * ZWECK:       Programmende: Einstellungen sichern, Bloecke freigeben.
+ * AUFGERUFEN:  System beim Programmende
+ * RUECKGABE:   MemHandle der Oberklasse
+ ***********************************************************************/
+@method PProcessClass, MSG_GEN_PROCESS_CLOSE_APPLICATION
+{
+    WriteSettings();
+    MemUnlock(OptrToHandle(planText[sSel]));
+    MemUnlock(OptrToHandle(@StrTitel));
+    return @callsuper();
+}
+
+/***********************************************************************
+ *              Inhalt (PContentClass): Fenster und Tastatur
+ ***********************************************************************/
+
+/* Ansicht geoeffnet: Groesse merken, ab jetzt darf gezeichnet werden */
+@method PContentClass, MSG_META_CONTENT_VIEW_WIN_OPENED
+{
+    sW = viewWidth;
+    sH = viewHeight;
+    @callsuper();
+    sOpen = TRUE;
+}
+
+/* Ansicht geschlossen (Programmende oder verkleinert) */
+@method PContentClass, MSG_META_CONTENT_VIEW_WIN_CLOSED
+{
+    sOpen = FALSE;
+    @callsuper();
+}
+
+/* Fenstergroesse geaendert: alles neu aufteilen */
+@method PContentClass, MSG_META_CONTENT_VIEW_SIZE_CHANGED
+{
+    sW = viewWidth;
+    sH = viewHeight;
+    @callsuper();
+    @call PPanel::MSG_VIS_MARK_INVALID(VOF_GEOMETRY_INVALID, VUM_NOW);
+    Redraw();
+}
+
+/* Taste: ohne Alt/Strg zuerst selbst auswerten (HandleKey), alles andere
+ * an die Oberklasse. Menuekuerzel kommen hier nicht an, die behandelt
+ * schon die Ansicht. */
+@method PContentClass, MSG_META_KBD_CHAR
+{
+    if (!(flags & CF_RELEASE) && !(flags & CF_STATE_KEY) &&
+        !((flags >> 8) & (SS_LALT | SS_RALT | SS_LCTRL | SS_RCTRL))) {
+        if (HandleKey(character)) return;
+    }
+    @callsuper();
+}
+
+/***********************************************************************
+ *              Zeichenflaeche (PPanelClass)
+ ***********************************************************************/
+
+/* Groesse: so gross wie die Ansicht */
+@method PPanelClass, MSG_VIS_RECALC_SIZE
+{
+    return MAKE_SIZE_DWORD(sW, sH);
+}
+
+/* GEOS will die Flaeche neu gezeichnet haben */
+@method PPanelClass, MSG_VIS_DRAW
+{
+    sOrgX = pself->VI_bounds.R_left;
+    sOrgY = pself->VI_bounds.R_top;
+    curGs = gstate;
+    GrSaveState(gstate);
+    GrApplyTranslation(gstate, MakeWWFixed(sOrgX), MakeWWFixed(sOrgY));
+    PaintAll();
+    GrRestoreState(gstate);
+    curGs = NullHandle;
+}
+
+/* Mausklick: Tastatur zur Ansicht holen, Klick auswerten */
+@method PPanelClass, MSG_META_START_SELECT
+{
+    retVal->flags = MRF_PROCESSED;
+    @send PView::MSG_META_GRAB_FOCUS_EXCL();
+    HandleClick((sword) xPosition - pself->VI_bounds.R_left,
+                (sword) yPosition - pself->VI_bounds.R_top);
+}
+
+/* ---------- Menues und Knoepfe ---------- */
+
+@method PPanelClass, MSG_PP_LIST
+{
+    ShowView(V_LIST, 0);
+}
+
+/* alle Schritte; noch einmal gewaehlt: zurueck zum einzelnen Schritt */
+@method PPanelClass, MSG_PP_ALL
+{
+    ShowView(sView == V_ALL ? V_PLAN : V_ALL, sStep);
+}
+@method PPanelClass, MSG_PP_NEXT
+{
+    GoNext();
+}
+@method PPanelClass, MSG_PP_PREV
+{
+    GoPrev();
+}
+@method PPanelClass, MSG_PP_NEXT_PLANE
+{
+    GoPlane(1);
+}
+@method PPanelClass, MSG_PP_PREV_PLANE
+{
+    GoPlane(-1);
+}
+
+/* Uebersicht auf eine Art beschraenken */
+@method PPanelClass, MSG_PP_SET_FILTER
+{
+    sFilter = selection;
+    MakeVisible();
+    ShowView(V_LIST, 0);
+}
+
+@method PPanelClass, MSG_PP_SET_PAPER
+{
+    if (selection < NUM_PAPER) sPaper = selection;
+    Redraw();
+}
+
+/* ---------- Drucken ---------- */
+
+/* Das PrintControl fragt nach dem Namen des Dokuments: Name des Fliegers */
+@method PPanelClass, MSG_PRINT_GET_DOC_NAME
+{
+    static char name[40];
+
+    name[0] = 0;
+    AddField(name, PTXT, F_NAME);
+    @call printCtrlOD::MSG_PRINT_CONTROL_SET_DOC_NAME(name);
+}
+
+/***********************************************************************
+ *              MSG_PRINT_START_PRINTING (PPanelClass)
+ ***********************************************************************
+ * ZWECK:       Den gewaehlten Flieger drucken: Anleitung, Faltvorlage
+ *              oder beides, je eine Seite.
+ * AUFGERUFEN:  PPrintControl, nachdem im Dialog "Drucken" gewaehlt wurde
+ * PARAMETER:   printCtrlOD  das PrintControl
+ *              gstate       hierhin zeichnen, 1 Einheit = 1/72 Zoll
+ * VORGEHEN:    Die Druckseiten benutzen denselben Zeichencode wie der
+ *              Bildschirm, nur mit curGs = gstate. Farben gehen immer als
+ *              RGB hinaus; Schwarzweiss-Drucker rastern sie selbst.
+ ***********************************************************************/
+@method PPanelClass, MSG_PRINT_START_PRINTING
+{
+    word    what, pages = 1;
+    Boolean rgb = sRgb;
+
+    what = @call PPrintList::MSG_GEN_BOOLEAN_GROUP_GET_SELECTED_BOOLEANS();
+    if (!(what & (PRT_GUIDE | PRT_FOLD))) what = PRT_GUIDE;
+    if ((what & PRT_GUIDE) && (what & PRT_FOLD)) pages = 2;
+    @call printCtrlOD::MSG_PRINT_CONTROL_SET_TOTAL_PAGE_RANGE(1, pages);
+
+    curGs = gstate;
+    sRgb = TRUE;
+    if (what & PRT_GUIDE) {
+        PrintGuide();
+        GrNewPage(gstate, PEC_FORM_FEED);
+    }
+    if (what & PRT_FOLD) {
+        PrintTemplate();
+        GrNewPage(gstate, PEC_FORM_FEED);
+    }
+    curGs = NullHandle;
+    sRgb = rgb;
+    @call printCtrlOD::MSG_PRINT_CONTROL_PRINTING_COMPLETED();
+}
