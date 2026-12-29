@@ -1,4 +1,4 @@
-PAPIERFLIEGER 1.0 FöR FREEGEOS
+PAPIERFLIEGER 1.0.3 FöR FREEGEOS
 ==============================
 
 24 Papierflieger mit Faltanleitungen, Schritt fÅr Schritt am Bildschirm
@@ -24,4 +24,17 @@ HILFE
   Hilfedatei "Papierflieger Hilfe" (USERDATA\HELP), Kontext TOC.
   Vorschlag: HILFE\HILFE-VORSCHLAG.TXT
 
+NEU IN 1.0.3
+  Schraffur im Info-Fenster behoben: Dem Logo fehlte
+  die Endemarke GSEndString(). Sonst unverÑndert.
+
+NEU IN 1.0.2
+  Das JME-Logo im Info-Fenster ist jetzt durchsichtig
+  (transparent) statt auf einem grauen Quadrat zu
+  stehen: Es hat eine Masken-Ebene (BMT_MASK) vom
+  GeoWeihnacht-Logo bekommen, die Farb-Ebene ist
+  unverÑndert, kein Logo-Pixel wurde geÑndert.
+  Sonst unverÑndert.
+
+Programmiert mit Hilfe von KI (Muse, ChatGPT und Claude)
 2026 (c) Johannes Mîller, Syhra - Apache-Lizenz 2.0
