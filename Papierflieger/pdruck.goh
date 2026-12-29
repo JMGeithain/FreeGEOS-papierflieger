@@ -1,6 +1,6 @@
 /***********************************************************************
  *
- *  PROJEKT:   Papierflieger 1.0 fuer FreeGEOS
+ *  PROJEKT:   Papierflieger 1.0.2 fuer FreeGEOS
  *  DATEI:     pdruck.goh  -  die beiden Druckseiten
  *
  *  Beide Seiten sind A4 hoch (PAGE_W x PAGE_H Punkt, 1 Punkt = 1/72 Zoll).

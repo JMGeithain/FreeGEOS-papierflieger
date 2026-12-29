@@ -1,6 +1,6 @@
 /***********************************************************************
  *
- *  PROJEKT:   Papierflieger 1.0 fuer FreeGEOS
+ *  PROJEKT:   Papierflieger 1.0.3 fuer FreeGEOS
  *  DATEI:     papfl.goc  -  Hauptdatei: Klassen, Oberflaeche, Nachrichten
  *
  *  Faltanleitungen fuer 24 Papierflieger, Schritt fuer Schritt am
@@ -209,16 +209,21 @@
 @object GenInteractionClass PAboutDialog = {
     GI_visMoniker = "Info \237ber Papierflieger";
     GI_comp = @PAboutLine1, @PAboutLine2, @PAboutLogoGlyph,
-              @PAboutLine4, @PAboutLine5, @PAboutOK;
+              @PAboutLine4, @PAboutLine5, @PAboutLine6, @PAboutOK;
     GII_visibility = GIV_DIALOG;
     GII_attrs = @default | GIA_MODAL | GIA_NOT_USER_INITIATABLE;
     HINT_CENTER_CHILDREN_HORIZONTALLY;
 }
 @object GenGlyphClass PAboutLine1 = { GI_visMoniker = "Papierflieger"; }
-@object GenGlyphClass PAboutLine2 = { GI_visMoniker = "Version 1.0"; }
+@object GenGlyphClass PAboutLine2 = { GI_visMoniker = "Version 1.0.3"; }
 @object GenGlyphClass PAboutLogoGlyph = { GI_visMoniker = list { @PAboutLogo }; }
 @object GenGlyphClass PAboutLine4 = { GI_visMoniker = "2026 \251 by M\232llerjaner"; }
 @object GenGlyphClass PAboutLine5 = { GI_visMoniker = "Johannes M\232ller, Syhra"; }
+/* KI-Zeile (Johannes, 28. Dezember 2026): In jedem Info-Fenster steht
+ * jetzt woertlich, dass das Programm mit Hilfe von KI entstanden ist.
+ * Sie steht als letzte Textzeile vor dem OK-Knopf; Logo, die uebrigen
+ * Info-Zeilen und ESC/OK bleiben unveraendert. */
+@object GenGlyphClass PAboutLine6 = { GI_visMoniker = "Programmiert mit Hilfe von KI (Muse, ChatGPT und Claude)"; }
 /* VMO_CANCEL: auch Esc schliesst das Fenster */
 @object GenTriggerClass PAboutOK = {
     GI_visMoniker = @VMO_CANCEL, "OK";

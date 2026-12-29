@@ -1,6 +1,6 @@
 ##############################################################################
 #
-#  PROJEKT:   Papierflieger 1.0 fuer FreeGEOS
+#  PROJEKT:   Papierflieger 1.0.3 fuer FreeGEOS
 #  DATEI:     papfl.gp  -  Geode-Parameter fuer den GLUE-Linker
 #
 ##############################################################################
