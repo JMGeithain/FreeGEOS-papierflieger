@@ -1,0 +1,36 @@
+# TOC | Papierflieger – Hilfe
+Papierflieger zeigt 24 Flieger zum Nachfalten. Klicken Sie in der Übersicht auf einen Flieger und blättern Sie mit **Weiter** durch die Schritte. **Alle Schritte** zeigt die ganze Anleitung auf einmal.
+> Linien, Pfeile und Punkte -> Zeichen
+> Drucken -> Drucken
+> Fliegt es nicht gut? -> Fliegen
+
+# Zeichen | Linien, Pfeile und Punkte
+* **Rot gestrichelt:** nach vorn falten
+* **Blau mit Punkten:** nach hinten falten
+* **Grün:** schneiden
+* **Graue Linie:** ein Falz, der wieder geöffnet wurde
+* **Pfeil mit zwei Spitzen:** falten und wieder öffnen
+* **Gestrichelter Pfeil:** geht hinter das Papier
+Die farbige Seite des Papiers liegt am Anfang immer unten.
+**Punkte** in der Übersicht: Ein Punkt ist leicht, vier Punkte sind schwierig.
+
+# Drucken | Drucken
+**Drucken** druckt den gewählten Flieger. Die Anleitung passt auf eine Seite.
+**Faltvorlage:** Sie enthält alle Falzlinien in Originalgröße. Legen Sie die bedruckte Seite nach oben und falten Sie in der Reihenfolge der Zahlen.
+Stellen Sie A4 ein und lassen Sie die Seite nicht verkleinern.
+Siehe auch: [Druckfenster](dbPrint)
+
+# Fliegen | Fliegt es nicht gut?
+* **Der Flieger stürzt ab:** Biegen Sie die Hinterkanten der Flügel leicht nach oben.
+* **Er steigt steil und kippt:** Stecken Sie eine Büroklammer an die Nase.
+* **Er zieht zur Seite:** Prüfen Sie, ob beide Flügel gleich sind.
+Bitte nicht auf Menschen oder Tiere zielen.
+
+# dbPrint | Druckfenster
+* **Drucker:** Öffnen Sie die Liste, um einen anderen Drucker zu wählen.
+* **Optionen:** Papiersorte, Papierzufuhr und weitere Einstellungen des Druckers
+* **Druck-Qualität:** hoch für das fertige Blatt, niedrig für einen schnellen Probedruck
+* **Kopien:** wie oft jede Seite gedruckt wird
+Darunter stehen oft eigene Einstellungen des Programms.
+Meldet GEOS, dass das Dokument nicht auf das Papier passt, stimmt meist die Papiersorte unter **Optionen** nicht.
+Einen Drucker richten Sie in den Voreinstellungen von GEOS ein.

@@ -22,7 +22,7 @@ TASTEN
 
 HILFE
   Hilfedatei "Papierflieger Hilfe" (USERDATA\HELP), Kontext TOC.
-  Vorschlag: HILFE\HILFE-VORSCHLAG.TXT
+  Quelle: HILFE\PAPIERFLIEGER.TXT
 
 NEU IN 1.0.3
   Schraffur im Info-Fenster behoben: Dem Logo fehlte
