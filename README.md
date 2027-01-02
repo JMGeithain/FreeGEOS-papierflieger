@@ -1,5 +1,7 @@
 # Papierflieger für FreeGEOS
 
+**Version 1.0.4 (2. Januar 2027):** F1 öffnet die Hilfe jetzt über denselben Weg wie das Fragezeichen in der Titelleiste (`MSG_META_BRING_UP_HELP`) statt über `HelpSendHelpNotification()`.
+
 **Version 1.0.3 (29. Dezember 2026):** Ursache der Schraffur im Info-Fenster behoben: Der GString des Info-Logos fehlte die Endemarke `GSEndString()` (die Programmsymbole hatten sie schon). Minimal-App unter ISUI 1280×1024: ohne Endemarke 8/8 Varianten mit Artefakten ab dem 2. Öffnen, mit Endemarke zweimal 5× pixelgleich sauber, Logo sichtbar und transparent. Nur diese eine Zeile im Logo plus Versionsnummer geändert, sonst unverändert. Von Johannes auf seinem System bestätigt und hochgeladen.
 
 Version 1.0.2 (28. Dezember 2026): Das JME-Logo im Info-Fenster ist jetzt durchsichtig (transparent) statt auf einem grauen Quadrat zu stehen – `Papierflieger/plogo.goh` hat dafür eine Masken-Ebene (`BMT_MASK`) bekommen, übernommen vom GeoWeihnacht-Logo, dessen Farb-Ebene byte-identisch zum bisherigen Papierflieger-Logo ist; kein Logo-Pixel wurde geändert, ohne Maske malte GEOS den grauen Bildhintergrund (Farbindex 7) als Quadrat mit. Sonst unverändert.

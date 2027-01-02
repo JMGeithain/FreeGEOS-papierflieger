@@ -188,7 +188,7 @@ HandleKey(word ch)
         if (!list) ShowView(V_LIST, 0);
         return TRUE;
     case VC_F1:
-        HelpSendHelpNotification(HT_NORMAL_HELP, "TOC", HELP_FILE);
+        @send PPrimary::MSG_META_BRING_UP_HELP();   /* wie das "?" */
         return TRUE;
     }
     return FALSE;

@@ -1,5 +1,5 @@
-PAPIERFLIEGER 1.0.3 FöR FREEGEOS
-==============================
+PAPIERFLIEGER 1.0.4 FöR FREEGEOS
+================================
 
 24 Papierflieger mit Faltanleitungen, Schritt fÅr Schritt am Bildschirm
 oder als Blatt zum Ausdrucken.
@@ -24,6 +24,10 @@ HILFE
   Hilfedatei "Papierflieger Hilfe" (USERDATA\HELP), Kontext TOC.
   Quelle: HILFE\PAPIERFLIEGER.TXT
 
+NEU IN 1.0.4
+  F1 îffnet die Hilfe auf demselben Weg wie das "?"
+  in der Titelleiste.
+
 NEU IN 1.0.3
   Schraffur im Info-Fenster behoben: Dem Logo fehlte
   die Endemarke GSEndString(). Sonst unverÑndert.
@@ -37,4 +41,4 @@ NEU IN 1.0.2
   Sonst unverÑndert.
 
 Programmiert mit Hilfe von KI (Muse, ChatGPT und Claude)
-2026 (c) Johannes Mîller, Syhra - Apache-Lizenz 2.0
+2026-27 (c) Johannes Mîller, Syhra - Apache-Lizenz 2.0

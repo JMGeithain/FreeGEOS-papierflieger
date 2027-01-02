@@ -1,6 +1,6 @@
 /***********************************************************************
  *
- *  PROJEKT:   Papierflieger 1.0.3 fuer FreeGEOS
+ *  PROJEKT:   Papierflieger 1.0.4 fuer FreeGEOS
  *  DATEI:     papfl.goc  -  Hauptdatei: Klassen, Oberflaeche, Nachrichten
  *
  *  Faltanleitungen fuer 24 Papierflieger, Schritt fuer Schritt am
@@ -215,9 +215,9 @@
     HINT_CENTER_CHILDREN_HORIZONTALLY;
 }
 @object GenGlyphClass PAboutLine1 = { GI_visMoniker = "Papierflieger"; }
-@object GenGlyphClass PAboutLine2 = { GI_visMoniker = "Version 1.0.3"; }
+@object GenGlyphClass PAboutLine2 = { GI_visMoniker = "Version 1.0.4"; }
 @object GenGlyphClass PAboutLogoGlyph = { GI_visMoniker = list { @PAboutLogo }; }
-@object GenGlyphClass PAboutLine4 = { GI_visMoniker = "2026 \251 by M\232llerjaner"; }
+@object GenGlyphClass PAboutLine4 = { GI_visMoniker = "2026-27 \251 by M\232llerjaner"; }
 @object GenGlyphClass PAboutLine5 = { GI_visMoniker = "Johannes M\232ller, Syhra"; }
 /* KI-Zeile (Johannes, 28. Dezember 2026): In jedem Info-Fenster steht
  * jetzt woertlich, dass das Programm mit Hilfe von KI entstanden ist.
@@ -522,6 +522,17 @@ static Boolean sRgb;                    /* mindestens 256 Farben */
         if (HandleKey(character)) return;
     }
     @callsuper();
+}
+
+/* Hilfe: Die Oberflaeche faengt F1 meist selbst ab und schickt dann diese
+ * Nachricht an den Inhalt der Ansicht. Weiter ans Hauptfenster; dort findet
+ * sie ueber ATTR_GEN_HELP_CONTEXT und ATTR_GEN_HELP_FILE die Seite, genau
+ * wie beim Fragezeichen-Knopf. HelpSendHelpNotification() benutzen wir
+ * absichtlich nicht: Von hier aus gerufen, bleibt das Hilfefenster
+ * manchmal einfach zu. */
+@method PContentClass, MSG_META_BRING_UP_HELP
+{
+    @send PPrimary::MSG_META_BRING_UP_HELP();
 }
 
 /***********************************************************************
